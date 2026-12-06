@@ -2,6 +2,7 @@ package tn.esprit.backend.controller;
 
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+import tn.esprit.backend.dto.EquipeDTO;
 import tn.esprit.backend.entity.Equipe;
 import tn.esprit.backend.service.IEquipeService;
 
@@ -16,12 +17,18 @@ public class EquipeController {
     IEquipeService equipeService;
 
     @PostMapping("/add")
-    public Equipe addEquipe(@RequestBody Equipe equipe) {
+    public Equipe addEquipe(@RequestBody EquipeDTO dto) {
+        Equipe equipe = new Equipe();
+        equipe.setNom(dto.getNom());
+        equipe.setSpecialite(dto.getSpecialite());
         return equipeService.addEquipe(equipe);
     }
 
     @PutMapping("/update")
-    public Equipe updateEquipe(@RequestBody Equipe equipe) {
+    public Equipe updateEquipe(@RequestBody EquipeDTO dto) {
+        Equipe equipe = equipeService.getEquipeById(dto.getId());
+        equipe.setNom(dto.getNom());
+        equipe.setSpecialite(dto.getSpecialite());
         return equipeService.updateEquipe(equipe);
     }
 
