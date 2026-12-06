@@ -31,6 +31,9 @@
         <url/>
     </scm>
     <properties>
+		<sonar.host.url>http://192.168.33.10:9000</sonar.host.url>
+		<sonar.token>sqp_5cdebaac4465c7ab24448f038ff64299ed688c7a</sonar.token>
+		<sonar.projectKey>pipeline-maven</sonar.projectKey>
         <java.version>17</java.version>
     </properties>
     <dependencies>
