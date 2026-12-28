@@ -4,6 +4,11 @@ pipeline {
         jdk 'JAVA_HOME'
         maven 'M2_HOME'
     }
+    parameters {
+        booleanParam(name: 'SONARQUBE', defaultValue: true, description: 'Analyse SonarQube + Quality Gate')
+        booleanParam(name: 'DEPLOY_DOCKER', defaultValue: true, description: 'Registry + deploiement Docker')
+        booleanParam(name: 'DEPLOY_K8S', defaultValue: true, description: 'Deploiement Kubernetes (Minikube)')
+    }
     environment {
         REGISTRY = 'localhost:5000'
         IMAGE    = 'backend-app'
@@ -40,6 +45,7 @@ pipeline {
             }
         }
         stage('SonarQube') {
+            when { expression { params.SONARQUBE } }
             steps {
                 withSonarQubeEnv('sonarqube') {
                     sh 'mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar'
@@ -47,6 +53,7 @@ pipeline {
             }
         }
         stage('Quality Gate') {
+            when { expression { params.SONARQUBE } }
             steps {
                 timeout(time: 5, unit: 'MINUTES') {
                     waitForQualityGate abortPipeline: true
@@ -59,11 +66,13 @@ pipeline {
             }
         }
         stage('Docker Build') {
+            when { expression { params.DEPLOY_DOCKER } }
             steps {
                 sh 'docker build -t $IMAGE:latest .'
             }
         }
         stage('Docker Push') {
+            when { expression { params.DEPLOY_DOCKER } }
             steps {
                 withCredentials([usernamePassword(credentialsId: 'docker-registry',
                                  usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
@@ -75,7 +84,8 @@ pipeline {
                 }
             }
         }
-        stage('Déploiement backend') {
+        stage('Déploiement backend Docker') {
+            when { expression { params.DEPLOY_DOCKER } }
             steps {
                 sh '''
                     docker rm -f backend-app || true
@@ -86,11 +96,57 @@ pipeline {
                 '''
             }
         }
-        stage('Vérification') {
+        stage('Vérification Docker') {
+            when { expression { params.DEPLOY_DOCKER } }
             steps {
                 sh 'sleep 30'
                 sh 'docker ps'
                 sh 'docker logs --tail 20 backend-app'
+            }
+        }
+        stage('Build images K8s') {
+            when { expression { params.DEPLOY_K8S } }
+            steps {
+                sh 'docker build -t spring-backend:1.0 .'
+                dir('frontend') {
+                    sh 'docker build -t angular-frontend:1.0 .'
+                }
+            }
+        }
+        stage('Chargement images Minikube') {
+            when { expression { params.DEPLOY_K8S } }
+            steps {
+                sh 'sudo -u vagrant -H /usr/local/bin/minikube image load spring-backend:1.0'
+                sh 'sudo -u vagrant -H /usr/local/bin/minikube image load angular-frontend:1.0'
+            }
+        }
+        stage('Déploiement Kubernetes') {
+            when { expression { params.DEPLOY_K8S } }
+            steps {
+                sh '''
+                    kubectl apply -f k8s-app/namespace.yaml
+                    kubectl apply -f k8s-app/mysql/
+                    kubectl rollout status deployment/mysql -n devops --timeout=900s
+                    kubectl apply -f k8s-app/backend/
+                    kubectl apply -f k8s-app/frontend/
+                    kubectl rollout restart deployment/spring-backend deployment/frontend -n devops
+                    kubectl rollout status deployment/spring-backend -n devops --timeout=900s
+                    kubectl rollout status deployment/frontend -n devops --timeout=900s
+                '''
+            }
+        }
+        stage('Test Kubernetes') {
+            when { expression { params.DEPLOY_K8S } }
+            steps {
+                sh '''
+                    kubectl get deployments,replicasets,pods,services -n devops
+                    kubectl get pv,pvc -n devops
+                    MINIKUBE_IP=$(sudo -u vagrant -H /usr/local/bin/minikube ip)
+                    echo "Test API :"
+                    curl -sf http://$MINIKUBE_IP:30081/api/entreprise/all
+                    echo ""
+                    curl -sf -o /dev/null -w "Test frontend : HTTP %{http_code}\\n" http://$MINIKUBE_IP:30080/
+                '''
             }
         }
     }
